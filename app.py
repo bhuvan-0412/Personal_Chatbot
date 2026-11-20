@@ -3,6 +3,7 @@ import streamlit as st
 from utils.loader import (
     load_pdf,
     load_text,
+    load_url,
     chunk_text
 )
 
@@ -47,6 +48,9 @@ if "chunks" not in st.session_state:
 if "index" not in st.session_state:
     st.session_state.index = None
 
+if "processed_source" not in st.session_state:
+    st.session_state.processed_source = None
+
 # ----------------------------------
 # Sidebar
 # ----------------------------------
@@ -69,44 +73,97 @@ with st.sidebar:
         ]
     )
 
-    uploaded_file = st.file_uploader(
-        "Upload PDF/TXT",
-        type=["pdf", "txt"]
-    )
+    st.subheader("Data Source")
+    source_type = st.radio("Choose Source:", ["File Upload", "Web Link"])
 
-    if uploaded_file:
+    if "current_source_type" not in st.session_state:
+        st.session_state.current_source_type = source_type
 
-        try:
+    if st.session_state.current_source_type != source_type:
+        st.session_state.current_source_type = source_type
+        st.session_state.index = None
+        st.session_state.chunks = []
+        st.session_state.processed_source = None
 
-            if uploaded_file.type == "application/pdf":
-                raw_text = load_pdf(uploaded_file)
-            else:
-                raw_text = load_text(uploaded_file)
+    if source_type == "File Upload":
+        uploaded_file = st.file_uploader(
+            "Upload PDF/TXT",
+            type=["pdf", "txt"]
+        )
 
-            chunks = chunk_text(
-                raw_text,
-                chunk_size=300,
-                overlap=50
-            )
+        if uploaded_file:
+            file_identifier = f"file_{uploaded_file.name}_{uploaded_file.size}"
+            if st.session_state.processed_source != file_identifier:
+                with st.spinner("Processing file..."):
+                    try:
+                        if uploaded_file.type == "application/pdf":
+                            raw_text = load_pdf(uploaded_file)
+                        else:
+                            raw_text = load_text(uploaded_file)
 
-            embeddings = embed_chunks(chunks)
+                        chunks = chunk_text(
+                            raw_text,
+                            chunk_size=300,
+                            overlap=50
+                        )
 
-            index = create_index(
-                embeddings
-            )
+                        embeddings = embed_chunks(chunks)
 
-            st.session_state.chunks = chunks
-            st.session_state.index = index
+                        index = create_index(
+                            embeddings
+                        )
 
-            st.success(
-                f"Loaded {len(chunks)} chunks successfully."
-            )
+                        st.session_state.chunks = chunks
+                        st.session_state.index = index
+                        st.session_state.processed_source = file_identifier
 
-        except Exception as e:
+                        st.success(
+                            f"Loaded {len(chunks)} chunks successfully."
+                        )
 
-            st.error(
-                f"Error processing document: {e}"
-            )
+                    except Exception as e:
+                        st.error(
+                            f"Error processing document: {e}"
+                        )
+    else:
+        url_input = st.text_input(
+            "Enter Web Link (URL)",
+            placeholder="https://example.com"
+        )
+
+        if url_input:
+            url_identifier = f"url_{url_input}"
+            if st.session_state.processed_source != url_identifier:
+                with st.spinner("Scraping and processing URL..."):
+                    try:
+                        raw_text = load_url(url_input)
+                        if not raw_text.strip():
+                            raise ValueError("No text content could be extracted from the URL.")
+
+                        chunks = chunk_text(
+                            raw_text,
+                            chunk_size=300,
+                            overlap=50
+                        )
+
+                        embeddings = embed_chunks(chunks)
+
+                        index = create_index(
+                            embeddings
+                        )
+
+                        st.session_state.chunks = chunks
+                        st.session_state.index = index
+                        st.session_state.processed_source = url_identifier
+
+                        st.success(
+                            f"Loaded {len(chunks)} chunks successfully."
+                        )
+
+                    except Exception as e:
+                        st.error(
+                            f"Error processing URL: {e}"
+                        )
 
     st.divider()
 
